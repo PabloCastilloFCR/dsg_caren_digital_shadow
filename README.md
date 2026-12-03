@@ -54,6 +54,27 @@ El script:
 
 Para simular otra fecha, cambia `SIM_DATE` al inicio de `tests/real_data_test.py`. Las fechas disponibles corresponden a los archivos `processed_*.csv` y `processed_*.parquet` de `data/`.
 
+## Optimización computacional
+
+`PlantSimulator` conserva el mismo resultado numérico, pero aplica dos
+optimizaciones internas:
+
+- las consultas repetidas a IAPWS-IF97 se mantienen en una caché global limitada
+  a 131072 entradas, reutilizable entre instancias/candidatos del mismo
+  proceso;
+- cuando `sub_steps > 1`, DNI e IAM se precalculan una vez por timestamp y se
+  reutilizan en todos los sub-pasos.
+
+También se pueden entregar las columnas internas `_DNI_forcing` y
+`_IAM_forcing` para reutilizar las forzantes solares entre candidatos de una
+calibración. Estas columnas son datos calculados, no mediciones SCADA, y no
+forman parte del esquema público de resultados.
+
+En una medición sobre 621 puntos del 2026-04-22, con `sub_steps=5`, el tiempo
+bajó de aproximadamente 18.3 s a 9.9 s usando el precálculo automático. La
+salida comparada punto a punto no mostró diferencias en las variables
+simuladas verificadas.
+
 ## Pruebas y otros ejemplos
 
 Prueba básica del balance de energía del modelo:

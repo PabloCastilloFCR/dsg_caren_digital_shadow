@@ -130,6 +130,20 @@ class PlantSimulator:
             return np.nan
 
     # ── bucle principal ───────────────────────────────────────────────────────
+    def _prepare_solar_forcing(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Precalcula forzantes solares una vez para todos los sub-pasos."""
+        if '_DNI_forcing' in df.columns and '_IAM_forcing' in df.columns:
+            return df
+        dni_values = []
+        iam_values = []
+        for timestamp, ghi in zip(df['timestamp'], df['RAD']):
+            _, dni_eff, iam, _ = self.model._solar(float(ghi), timestamp, 1.0)
+            dni_values.append(dni_eff)
+            iam_values.append(iam)
+        prepared = df.copy()
+        prepared['_DNI_forcing'] = dni_values
+        prepared['_IAM_forcing'] = iam_values
+        return prepared
 
     def run(self, df: pd.DataFrame) -> pd.DataFrame:
         """
@@ -142,6 +156,8 @@ class PlantSimulator:
         Devuelve un DataFrame con todas las series simuladas y reales,
         listo para visualización y análisis.
         """
+        if self.sub_steps > 1:
+            df = self._prepare_solar_forcing(df)
         state          = self.init_state(df.iloc[0])
         tracking_timer = 0
         feed_active    = False
@@ -158,7 +174,7 @@ class PlantSimulator:
             else:
                 tracking_timer = 0
             focused  = tracking_timer >= self.track_delay
-            dni_step = ghi if focused else 0.0
+            ghi_step = ghi if focused else 0.0
 
             # ── control de bomba de recirculación ────────────────────────────
             # La bomba corre si hay radiación suficiente O si el drum sigue
@@ -182,7 +198,7 @@ class PlantSimulator:
 
             inputs = {
                 "timestamp":  row['timestamp'],
-                "dni":        dni_step,
+                "ghi":        ghi_step,
                 "t_amb":      t_amb,
                 "m_rec":      m_rec,
                 "m_feed":     m_feed,
@@ -191,6 +207,9 @@ class PlantSimulator:
                 "T_feed":     self.t_feed,
                 "debug":      False,
             }
+            if '_DNI_forcing' in df.columns and '_IAM_forcing' in df.columns:
+                inputs['dni_eff'] = float(row['_DNI_forcing']) if ghi_step else 0.0
+                inputs['iam_factor'] = float(row['_IAM_forcing']) if ghi_step else 1.0
 
             # ── sub-pasos (estabilidad numérica) ──────────────────────────────
             for _ in range(self.sub_steps):

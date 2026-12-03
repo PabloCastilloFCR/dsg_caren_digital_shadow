@@ -28,6 +28,8 @@ SolarFieldNode añade dos estados acoplados (tubo metálico + fluido) y las
 ecuaciones de ganancia/pérdida solar del receptor evacuado.
 """
 
+from functools import lru_cache
+
 import numpy as np
 from iapws import IAPWS97
 
@@ -41,6 +43,22 @@ except ImportError:
 
 CP_W   = 4.18    # kJ/(kg·K)  agua líquida
 RHO_W  = 990.0   # kg/m³      agua líquida caliente (aprox)
+IAPWS_CACHE_SIZE = 131072
+
+
+@lru_cache(maxsize=IAPWS_CACHE_SIZE)
+def _water_props_iapws_cached(
+    P_bar: float, T_C: float | None = None, x: float | None = None
+) -> dict:
+    """Caché global de propiedades IAPWS para reutilizar candidatos."""
+    P_mpa = P_bar / 10.0
+    if x is not None:
+        s = IAPWS97(P=P_mpa, x=x)
+    elif T_C is not None:
+        s = IAPWS97(P=P_mpa, T=T_C + 273.15)
+    else:
+        s = IAPWS97(P=P_mpa, x=0)
+    return {"h": s.h, "rho": s.rho, "u": s.u, "T": s.T - 273.15}
 
 
 def rho_liquid(T_C: float) -> float:
@@ -227,15 +245,13 @@ class SteamDrumNode:
 
     # ── propiedades termodinámicas ───────────────────────────────────────────
 
-    def water_props(self, P_bar: float, T_C: float = None, x: float = None) -> dict:
-        P_mpa = P_bar / 10.0
-        if x is not None:
-            s = IAPWS97(P=P_mpa, x=x)
-        elif T_C is not None:
-            s = IAPWS97(P=P_mpa, T=T_C + 273.15)
-        else:
-            s = IAPWS97(P=P_mpa, x=0)
-        return {"h": s.h, "rho": s.rho, "u": s.u, "T": s.T - 273.15}
+    def water_props(self, P_bar: float, T_C: float | None = None, x: float | None = None) -> dict:
+        """Obtiene propiedades IAPWS reutilizando consultas idénticas."""
+        return _water_props_iapws_cached(
+            float(P_bar),
+            None if T_C is None else float(T_C),
+            None if x is None else float(x),
+        )
 
     # ── nivel ────────────────────────────────────────────────────────────────
 
@@ -485,8 +501,9 @@ class ThermalModelV2:
         Avanza toda la planta un paso de tiempo.
 
         Entradas en `inputs`:
-          timestamp, dni (GHI medido), t_amb, m_rec [kg/s], m_feed [kg/s],
-          valve_open [%], eta_opt, T_feed [°C], debug [bool]
+          timestamp, ghi [W/m²], t_amb, m_rec [kg/s], m_feed [kg/s],
+          valve_open [%], eta_opt, T_feed [°C], debug [bool].
+          La clave `dni` se acepta como alias heredado de `ghi`.
         """
         dt    = dt_min * 60.0
         t_amb = inputs['t_amb']
@@ -505,8 +522,19 @@ class ThermalModelV2:
 
         # ── 1. Solar ──────────────────────────────────────────────────────────
         eta_opt = inputs.get('eta_opt', self.eta0)
-        Q_abs, dni_eff, iam, eta_total = self._solar(
-            inputs.get('dni', 0.0), inputs.get('timestamp'), eta_opt)
+        # `RAD`/`GHI` es la medición meteorológica de entrada. La conversión
+        # GHI → DNI se realiza una sola vez dentro de `_solar`.
+        ghi = inputs.get('ghi', inputs.get('dni', 0.0))
+        precomputed_dni = inputs.get('dni_eff')
+        precomputed_iam = inputs.get('iam_factor')
+        if precomputed_dni is not None and precomputed_iam is not None:
+            dni_eff = float(precomputed_dni)
+            iam = float(precomputed_iam)
+            eta_total = eta_opt * iam
+            Q_abs = self.field.q_abs(dni_eff, eta_opt, iam, self.optical_loss)
+        else:
+            Q_abs, dni_eff, iam, eta_total = self._solar(
+                ghi, inputs.get('timestamp'), eta_opt)
 
         # ── 2. Nodos de tubería: drum → campo ─────────────────────────────────
         # Sin flujo (m_rec=0): sólo se enfrían al ambiente.
