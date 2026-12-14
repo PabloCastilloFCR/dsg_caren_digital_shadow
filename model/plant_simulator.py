@@ -130,14 +130,20 @@ class PlantSimulator:
             return np.nan
 
     # ── bucle principal ───────────────────────────────────────────────────────
-    def _prepare_solar_forcing(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Precalcula forzantes solares una vez para todos los sub-pasos."""
+    def _prepare_solar_forcing(self, df: pd.DataFrame, *, focused_only=False) -> pd.DataFrame:
+        """Precalcula forzantes; opcionalmente omite radiación no utilizada."""
         if '_DNI_forcing' in df.columns and '_IAM_forcing' in df.columns:
             return df
         dni_values = []
         iam_values = []
+        tracking_timer = 0
         for timestamp, ghi in zip(df['timestamp'], df['RAD']):
-            _, dni_eff, iam, _ = self.model._solar(float(ghi), timestamp, 1.0)
+            ghi = float(ghi)
+            tracking_timer = tracking_timer + 1 if ghi > self.ghi_thresh else 0
+            if not focused_only or (tracking_timer >= self.track_delay and ghi):
+                _, dni_eff, iam, _ = self.model._solar(ghi, timestamp, 1.0)
+            else:
+                dni_eff, iam = 0.0, 1.0
             dni_values.append(dni_eff)
             iam_values.append(iam)
         prepared = df.copy()
@@ -157,7 +163,7 @@ class PlantSimulator:
         listo para visualización y análisis.
         """
         if self.sub_steps > 1:
-            df = self._prepare_solar_forcing(df)
+            df = self._prepare_solar_forcing(df, focused_only=True)
         state          = self.init_state(df.iloc[0])
         tracking_timer = 0
         feed_active    = False
