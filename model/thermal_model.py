@@ -87,7 +87,16 @@ class ThermalModel:
         # --- 1. CAMPO SOLAR (Cálculo de ángulos e IAM) ---
         timestamp = inputs.get('timestamp')
         iam_factor = 1.0
-        dni_effective = inputs.get('dni', 0.0)
+        # La entrada meteorológica es GHI; `dni` se conserva como alias
+        # heredado para no romper los scripts sintéticos existentes.
+        ghi_input = inputs.get('ghi', inputs.get('dni', 0.0))
+        dni_effective = ghi_input
+
+        # Para GHI explícita no sustituir silenciosamente la conversión por GHI.
+        if 'ghi' in inputs and timestamp is None:
+            raise ValueError("timestamp requerido para convertir GHI a DNI")
+        if 'ghi' in inputs and not PVLIB_AVAILABLE:
+            raise RuntimeError("pvlib requerido para convertir GHI a DNI")
         
         if PVLIB_AVAILABLE and timestamp is not None:
             try:
@@ -111,17 +120,18 @@ class ThermalModel:
                 azimuth = np.radians(sol_pos['azimuth'].values[0])
                 
                 # --- Estimación de DNI a partir de GHI (Modelo DIRINT, Perez 1992) ---
-                ghi = inputs.get('dni', 0.0)
-                dni_effective = estimate_dni_perez(ghi, zen_deg, ts)
+                dni_effective = estimate_dni_perez(ghi_input, zen_deg, ts, strict='ghi' in inputs)
 
                 # --- Ángulos Fresnel (E-W) ---
                 theta_l = np.degrees(np.arcsin(np.sin(zenith) * np.sin(azimuth)))
                 theta_t = np.degrees(np.arctan2(np.sin(zenith) * np.cos(azimuth), np.cos(zenith)))
                 
                 iam_factor = self.get_iam(theta_l, theta_t)
-            except Exception:
+            except Exception as exc:
+                if 'ghi' in inputs:
+                    raise ValueError("Error en cálculo solar GHI a DNI") from exc
                 iam_factor = 1.0
-                dni_effective = inputs.get('dni', 0.0)
+                dni_effective = ghi_input
 
         # --- 2. MODELO DE TUBO RECEPTOR (INERCIA) ---
         # T_tube es la temperatura del metal del receptor
