@@ -3,6 +3,8 @@
 Compara el flash público original con la caché candidata, limpiando ambas
 cachés en cada corrida. Registra TODAS las salidas de cada subpaso y la tabla
 pública completa; no escribe datos históricos ni modifica el simulador.
+Incluye instrumentación y monkey-patching global temporal: ejecutar en un
+proceso independiente y no interpretar sus tiempos como latencia de producción.
 """
 import hashlib
 import importlib.metadata
@@ -42,10 +44,10 @@ def run(df, config, steps, cached):
         trace.append(out.copy())
         return out
 
-    def prepare(sim, data):
+    def prepare(self, df, **kwargs):
         start = time.perf_counter()
         try:
-            return original_prepare(sim, data)
+            return original_prepare(self, df, **kwargs)
         finally:
             timing['solar_prepare'] += time.perf_counter() - start
 
