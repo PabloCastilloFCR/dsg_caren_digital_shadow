@@ -29,9 +29,11 @@ ecuaciones de ganancia/pérdida solar del receptor evacuado.
 """
 
 from functools import lru_cache
+from math import isfinite
 
 import numpy as np
 from iapws import IAPWS97
+from scipy.optimize import brentq
 
 try:
     import pandas as pd
@@ -320,6 +322,22 @@ class SteamDrumNode:
             U_sat = M * sf['u'] + self.m_metal * self.cp_metal * sf['T']
             if U < U_sat:
                 T_lo, T_hi = 0.01, max(0.01, sf['T'] - 0.01)
+
+                def residual(T):
+                    water = self.water_props(P_bar, T_C=T)
+                    return M * water['u'] + self.m_metal * self.cp_metal * T - U
+
+                try:
+                    f_lo, f_hi = residual(T_lo), residual(T_hi)
+                    if (isfinite(f_lo) and isfinite(f_hi)
+                            and (f_lo == 0 or f_hi == 0 or (f_lo < 0 < f_hi) or (f_hi < 0 < f_lo))):
+                        T = brentq(residual, T_lo, T_hi, xtol=1e-8, rtol=1e-14)
+                        return P_bar, T, 0.0
+                except Exception:
+                    # Un fallo del método nuevo no debe alterar la rama histórica.
+                    pass
+
+                # Sin raíz acotada, mantener la bisección histórica y sus límites.
                 for _ in range(30):
                     T_m = 0.5 * (T_lo + T_hi)
                     sl  = self.water_props(P_bar, T_C=T_m)

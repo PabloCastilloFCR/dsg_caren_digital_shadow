@@ -63,7 +63,10 @@ optimizaciones internas:
   a 131072 entradas, reutilizable entre instancias/candidatos del mismo
   proceso;
 - cuando `sub_steps > 1`, DNI e IAM se precalculan una vez por timestamp y se
-  reutilizan en todos los sub-pasos.
+  reutilizan en todos los sub-pasos;
+- el equilibrio subenfriado del steam drum usa Brent (`scipy.optimize.brentq`,
+  tolerancia absoluta `1e-8 °C`) cuando existe una raíz acotada. Si no existe,
+  conserva la bisección previa; la rama bifásica no se ha modificado.
 
 También se pueden entregar las columnas internas `_DNI_forcing` y
 `_IAM_forcing` para reutilizar las forzantes solares entre candidatos de una
@@ -74,6 +77,12 @@ En una medición sobre 621 puntos del 2026-04-22, con `sub_steps=5`, el tiempo
 bajó de aproximadamente 18.3 s a 9.9 s usando el precálculo automático. La
 salida comparada punto a punto no mostró diferencias en las variables
 simuladas verificadas.
+
+Una prueba posterior con Brent, sobre tres días históricos y `sub_steps=10`,
+midió reducciones de 31–47 % en la simulación con forzantes ya preparadas;
+cada caso se midió una vez con caché fría. En las 12 series seleccionadas la
+diferencia absoluta máxima por variable fue menor que `1e-5` en su unidad
+respectiva. Esto no garantiza equivalencia para todos los estados o umbrales.
 
 ## Pruebas y otros ejemplos
 
