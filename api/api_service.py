@@ -1,8 +1,8 @@
 import json
+import numpy as np
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from datetime import datetime
-from utils.solar_utils import SolarUtility
 from model.thermal_model import ThermalModel
 
 app = FastAPI(title="Digital Twin Fresnel DSG")
@@ -11,12 +11,6 @@ app = FastAPI(title="Digital Twin Fresnel DSG")
 with open("config/plant_config.json") as f:
     config = json.load(f)
 
-solar = SolarUtility(
-    config['location']['latitude'],
-    config['location']['longitude'],
-    config['location']['altitude'],
-    config['location']['timezone']
-)
 thermal = ThermalModel(config)
 
 class PlantState(BaseModel):
@@ -40,15 +34,6 @@ def read_root():
 @app.post("/predict")
 def predict_state(state: PlantState):
     try:
-        # 1. Estimar DNI y Eficiencia
-        dni = solar.estimate_dni(state.ghi, state.timestamp)
-        eta = solar.get_fresnel_efficiency(
-            state.timestamp, 
-            config['collector']['optical_efficiency_0'],
-            config['collector']['iam_longitudinal'],
-            config['collector']['iam_transversal']
-        )
-        
         # 2. Inicializar Masa y Energía Interna a partir del estado REAL
         # Esto permite que el gemelo se "resincronice" con la planta cada minuto
         props_f = thermal.get_water_properties(state.p_drum, x=0)
@@ -79,12 +64,13 @@ def predict_state(state: PlantState):
                     "U_total": u_total
                 },
                 inputs={
-                    "dni": dni,
+                    "ghi": state.ghi,
+                    "timestamp": state.timestamp,
                     "t_amb": state.t_amb,
                     "m_feed": state.m_feed,
                     "m_rec": state.m_rec,
                     "valve_open": state.valve_open,
-                    "eta_opt": eta
+                    "eta_opt": config['collector']['optical_efficiency_0']
                 },
                 dt_min=d
             )
@@ -92,8 +78,8 @@ def predict_state(state: PlantState):
             
         return {
             "current_calc": {
-                "dni_estimated": dni,
-                "optical_efficiency": eta
+                "dni_estimated": predictions['1min']['dni_est'],
+                "optical_efficiency": predictions['1min']['eta_total']
             },
             "predictions": predictions
         }

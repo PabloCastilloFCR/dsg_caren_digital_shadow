@@ -3,7 +3,7 @@ import pandas as pd
 from pvlib import solarposition, irradiance, tracking
 
 
-def estimate_dni_perez(ghi, solar_zenith_deg, timestamp, pressure_pa=101325):
+def estimate_dni_perez(ghi, solar_zenith_deg, timestamp, pressure_pa=101325, *, strict=False):
     """
     Estima DNI desde GHI usando el modelo DIRINT (Perez et al. 1992).
 
@@ -17,6 +17,7 @@ def estimate_dni_perez(ghi, solar_zenith_deg, timestamp, pressure_pa=101325):
         solar_zenith_deg: Ángulo cenital solar (grados)
         timestamp       : pd.Timestamp con zona horaria
         pressure_pa     : Presión atmosférica en Pa (default 101325 = nivel del mar)
+        strict          : si True, informa errores en vez de devolver cero
 
     Returns:
         dni (float): Irradiancia normal directa estimada (W/m²), >= 0
@@ -32,8 +33,13 @@ def estimate_dni_perez(ghi, solar_zenith_deg, timestamp, pressure_pa=101325):
             pressure=pressure_pa,
             use_delta_kt_prime=False,   # Paso único: sin serie temporal previa
         )
-        return max(0.0, float(dni_s.iloc[0]))
+        dni = float(dni_s.iloc[0])
+        if strict and not np.isfinite(dni):
+            raise ValueError("DIRINT devolvió DNI no finita")
+        return max(0.0, dni)
     except Exception:
+        if strict:
+            raise
         return 0.0
 
 

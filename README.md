@@ -54,6 +54,31 @@ El script:
 
 Para simular otra fecha, cambia `SIM_DATE` al inicio de `tests/real_data_test.py`. Las fechas disponibles corresponden a los archivos `processed_*.csv` y `processed_*.parquet` de `data/`.
 
+### Modelo anterior: entrada solar y validación
+
+La API y `scripts/validate_model.py` usan `model/thermal_model.py`, no el modelo
+V2. Entregan GHI medida con `timestamp` y eficiencia óptica base; el modelo
+convierte GHI a DNI y aplica su IAM tabulado una vez por predicción. Los
+timestamps sin zona se interpretan en la zona configurada de la planta; los que
+incluyen zona conservan su instante. La API reporta la DNI y eficiencia
+calculadas por el modelo, no mediciones de DNI.
+
+El alias histórico `dni` se mantiene por compatibilidad: sin timestamp se trata
+como irradiancia directa; con timestamp se interpreta históricamente como GHI y
+se convierte. Los nuevos consumidores deben usar `ghi` y proporcionar timestamp.
+Con `ghi` explícita, la ausencia de timestamp o un error en el cálculo solar
+genera una excepción en lugar de tratar la GHI silenciosamente como DNI.
+
+El script de validación usa por defecto `data/processed_2026-04-22.csv` y
+escribe `data/validation_results.csv`. Es una prueba exploratoria: asume mezcla
+saturada al inicializar masa/energía, usa un caudal de alimentación fijo y
+conserva una conversión de recirculación heredada cuya unidad debe verificarse.
+Reinicializa cada fila y compara el resultado con T8 de esa misma fila, no con
+el siguiente instante: su MAE no es un error de pronóstico ni de trayectoria.
+La orientación real y las tablas IAM requieren confirmación independiente.
+No interpretar los resultados como validación física definitiva ni usarlos para
+control de planta. La API tampoco ha sido validada para operación.
+
 ## Optimización computacional
 
 `PlantSimulator` conserva el mismo resultado numérico, pero aplica dos
@@ -98,7 +123,8 @@ Comparación de los factores IAM con el coseno teórico:
 python scripts/check_iam_cosine.py
 ```
 
-Validación del modelo anterior con `data/plant_data_april.csv`:
+Prueba exploratoria del modelo anterior con `data/processed_2026-04-22.csv`
+(sobrescribe `data/validation_results.csv`):
 
 ```powershell
 python scripts/validate_model.py
