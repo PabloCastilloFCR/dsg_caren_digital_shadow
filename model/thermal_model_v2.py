@@ -157,8 +157,9 @@ class SolarFieldNode:
         return self.area * (self.a1 * dT + self.a2 * dT ** 2) / 1000.0
 
     @staticmethod
+    @lru_cache(maxsize=IAPWS_CACHE_SIZE)
     def fluid_state(P_bar: float, h_kj_kg: float) -> tuple:
-        """(T_C, x, rho) del fluido a partir de entalpía y presión (flash P,h)."""
+        """Flash P,h exacto; caché acotada, compartida y sin redondeo."""
         s = IAPWS97(P=P_bar / 10.0, h=h_kj_kg)
         return s.T - 273.15, s.x, s.rho
 
