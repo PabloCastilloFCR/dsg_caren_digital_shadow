@@ -131,7 +131,11 @@ class PlantSimulator:
 
     # ── bucle principal ───────────────────────────────────────────────────────
     def _prepare_solar_forcing(self, df: pd.DataFrame, *, focused_only=False) -> pd.DataFrame:
-        """Precalcula forzantes; opcionalmente omite radiación no utilizada."""
+        """Precalcula forzantes para sub-pasos.
+
+        Con focused_only=True el resultado es parcial y solo sirve para esta
+        ejecución con el mismo umbral y retardo; no debe reutilizarse.
+        """
         if '_DNI_forcing' in df.columns and '_IAM_forcing' in df.columns:
             return df
         dni_values = []

@@ -1,6 +1,7 @@
 """Compare working tree with an exact Git baseline, cold-cache interleaved.
 
-PYTHONPATH=. python tests/benchmark_plant_forcing.py > benchmark.json
+PYTHONPATH=. python tests/benchmark_plant_forcing.py
+Prints one JSON object per case and a final prefixed MANIFEST line.
 The benchmark reads historical data only and prints aggregate results.
 """
 import hashlib
